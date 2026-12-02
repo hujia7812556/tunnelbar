@@ -49,6 +49,33 @@ open build/TunnelBar.app
 
 配置保存于 ~/Library/Application Support/TunnelBar/hosts.json，仅包含主机及转发元数据。读取失败时保留原文件并禁止覆盖。应用独立持有自己的 SSH 控制套接字，不接管终端或其他应用的连接。
 
+## 命令行管理
+
+安装并运行包含命令接口的 TunnelBar 后，可将应用内的命令行工具链接到 `~/bin`；请确保该目录已加入 PATH：
+
+~~~sh
+mkdir -p ~/bin
+ln -s /Applications/TunnelBar.app/Contents/Resources/tunnelbar ~/bin/tunnelbar
+~~~
+
+如果 `~/bin/tunnelbar` 已存在，先确认该文件的来源，再自行决定是否替换，以上命令不会覆盖它。开发时也可在项目目录执行 `make install-cli`，或直接运行 `scripts/tunnelbar`。命令需要 Python 3 和正在运行的新版应用，使用仅当前用户可访问的本机套接字；旧版应用不提供此接口。
+
+~~~sh
+tunnelbar list
+tunnelbar add --host ty-ubuntu --local 16379 --remote 127.0.0.1:6379 --name "Codex 调试 Redis" --ttl 2h
+tunnelbar describe <规则ID> --description "排查容器 Redis 连接"
+tunnelbar extend <规则ID> --ttl 1h
+tunnelbar remove <规则ID>
+~~~
+
+主机必须已经在 TunnelBar 中配置；`--host` 可以指定主机显示名称、SSH 别名或完整主机 ID，名称不唯一时使用 ID。`add` 自动请求连接主机，默认等待最多 20 秒，只有确认本地端口已监听才返回成功。命令输出 JSON，成功退出码为 0，失败为非零；失败或超时后如果 `saved` 为 `true`，规则已经保存，返回的 ID 可用于查看和清理，请勿直接重复添加。`--no-wait` 仅等待保存，并不保证已经监听；`--timeout` 可调整等待秒数。
+
+通过命令行创建的规则在对应主机的端口列表中显示终端图标，照常可以编辑、停用和删除。备注旁的信息按钮可悬停预览描述、点击查看；编辑转发表单可以填写或修改描述。命令行创建时可用 `--description` 填写，`describe` 可修改或用空字符串清除。描述与备注只调整配置，不重建连接。
+
+列表直接显示过期时间，无过期时间的规则显示“永久”，有过期时间的规则显示“临时”标签；界面手动添加的规则默认永久保留。`--ttl` 支持秒、分钟、小时、天（如 `30s`、`30m`、`2h`、`1d`），不指定时规则永久保留。`extend` 从当前时间重新计算有效期；到期后应用会清理规则，应用未运行时在下次启动处理。删除命令等待撤销结果；若 SSH 控制命令撤销失败，返回非零状态，界面和连接日志也会提示，需要重试应用规则或断开对应主机。停止接收新连接不会强制终止已经建立的业务连接。
+
+临时任务建议使用 `--ttl`，完成后仍应执行 `remove`。命令只管理 TunnelBar 自己创建的连接，不能发现或清理其他进程直接创建的 `ssh -L` 转发。
+
 ## 关键行为验证
 
 ~~~sh

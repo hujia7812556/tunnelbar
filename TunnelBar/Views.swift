@@ -28,7 +28,7 @@ struct ContentView: View {
                 GeometryReader { splitGeometry in
                     HSplitView {
                         if sidebarVisible {
-                            sidebar.frame(minWidth: 190, idealWidth: 220, maxWidth: 280)
+                            sidebar.frame(minWidth: 190, idealWidth: 210, maxWidth: 240)
                         }
                         if let profile = model.profiles.first(where: { $0.id == selectedID }) {
                             HostDetailView(model: model, profile: profile) { editingProfile = profile }
@@ -44,7 +44,7 @@ struct ContentView: View {
             // 分栏和表格共用窗口实际尺寸，避免原生表格的理想高度扩张整个界面。
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
-        .frame(minWidth: 900, minHeight: 560)
+        .frame(minWidth: 1100, minHeight: 560)
         .onAppear { selectAvailableProfile() }
         .onChange(of: model.profiles.map { $0.id }) { _ in selectAvailableProfile() }
         .onReceive(NotificationCenter.default.publisher(for: .tunnelBarAddHost)) { _ in
@@ -146,6 +146,7 @@ private struct HostDetailView: View {
     @State private var removal: RemovalRequest?
     @State private var editingRemarkID: UUID?
     @State private var remarkDraft = ""
+    @State private var describingRuleID: UUID?
     @State private var showingDetails = false
     @State private var showingSettings = false
     @State private var showingLogs = false
@@ -204,6 +205,7 @@ private struct HostDetailView: View {
         }
         .onChange(of: profile.id) { _ in
             editingRemarkID = nil
+            describingRuleID = nil
             selectedRuleID = nil
             showingSettings = false
             showingLogs = false
@@ -365,11 +367,26 @@ private struct HostDetailView: View {
                 .labelsHidden().toggleStyle(CheckboxToggleStyle())
                 .disabled(model.configurationIssue != nil)
             }.width(38)
-            TableColumn("备注") { rule in remarkCell(rule) }.width(min: 95, ideal: 125)
+            TableColumn("备注") { rule in remarkCell(rule) }.width(min: 105, ideal: 120)
             TableColumn("本地入口") { rule in endpointCell(endpoint(rule.bindAddress, port: rule.localPort)) }
-                .width(min: 145, ideal: 165)
+                .width(min: 130, ideal: 140)
             TableColumn("远端目标") { rule in endpointCell(endpoint(rule.remoteHost, port: rule.remotePort)) }
-                .width(min: 145, ideal: 165)
+                .width(min: 130, ideal: 140)
+            TableColumn("过期时间") { rule in
+                if let expires = rule.expiresAt {
+                    HStack(spacing: 5) {
+                        Text("临时").font(.caption2).fontWeight(.medium)
+                            .foregroundColor(.orange)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.12)).cornerRadius(4)
+                        Text(expires.formatted(date: .numeric, time: .shortened))
+                            .font(.caption).lineLimit(1)
+                    }.help("到期后自动清理：\(expires.formatted(date: .numeric, time: .standard))")
+                } else {
+                    Text("永久").foregroundColor(.secondary)
+                        .help("这条转发不会自动过期")
+                }
+            }.width(min: 150, ideal: 160)
             TableColumn("状态") { rule in
                 let runtime = model.ruleState(profileID: profile.id, rule: rule)
                 HStack(spacing: 6) {
@@ -429,11 +446,40 @@ private struct HostDetailView: View {
                     .buttonStyle(.borderless).help("保存备注")
             }
         } else {
-            Button(action: { beginEditingRemark(rule) }) {
-                Text(rule.name.isEmpty ? "添加备注" : rule.name).lineLimit(1)
-                    .foregroundColor(rule.name.isEmpty ? .secondary : .primary)
-            }.buttonStyle(.plain).help("编辑备注")
+            HStack(spacing: 4) {
+                Button(action: { beginEditingRemark(rule) }) {
+                    HStack(spacing: 4) {
+                    if rule.source == "cli" { Image(systemName: "terminal").help("命令行创建") }
+                    Text(rule.name.isEmpty ? "添加备注" : rule.name).lineLimit(1)
+                        .foregroundColor(rule.name.isEmpty ? .secondary : .primary)
+                    }
+                }.buttonStyle(.plain).help(rule.name.isEmpty ? "编辑备注" : "编辑备注：\(rule.name)")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: { describingRuleID = rule.id }) {
+                    Image(systemName: (rule.description ?? "").isEmpty ? "info.circle" : "info.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundColor(.secondary)
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).fixedSize()
+                .accessibilityLabel("查看描述")
+                .help(descriptionPreview(rule))
+                .popover(isPresented: Binding(
+                    get: { describingRuleID == rule.id },
+                    set: { if !$0 { describingRuleID = nil } }
+                )) {
+                    ForwardDescriptionPopover(rule: rule)
+                }
+            }
         }
+    }
+
+    /// 悬停时只显示简短预览，完整描述通过弹出窗口查看。
+    private func descriptionPreview(_ rule: ForwardRule) -> String {
+        guard let description = rule.description, !description.isEmpty else { return "暂无描述，可在编辑转发中填写" }
+        let preview = String(description.prefix(160))
+        return description.count > 160 ? preview + "…" : preview
     }
 
     private var logPanel: some View {
@@ -534,6 +580,25 @@ private struct HostDetailView: View {
         guard var updated = model.profiles.first(where: { $0.id == profile.id }) else { return }
         updated.forwards.removeAll { $0.id == id }
         model.saveProfile(updated)
+    }
+}
+
+private struct ForwardDescriptionPopover: View {
+    let rule: ForwardRule
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("转发描述").font(.headline)
+            if let description = rule.description, !description.isEmpty {
+                ScrollView(.horizontal) {
+                    Text(description).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                        .textSelection(.enabled)
+                }
+            } else {
+                Text("暂无描述").foregroundColor(.secondary)
+            }
+        }
+        .padding(16).frame(width: 320)
     }
 }
 
@@ -781,6 +846,10 @@ private struct ForwardEditor: View {
         VStack(alignment: .leading, spacing: 18) {
             Text("本地端口转发").font(.title2).fontWeight(.semibold)
             TextField("备注（可选，如 Redis 开发库）", text: $draft.name)
+            TextField("描述（可选，记录用途或上下文）", text: Binding(
+                get: { draft.description ?? "" },
+                set: { draft.description = $0.isEmpty ? nil : $0 }
+            ))
             GroupBox(label: Text("这台 Mac 的入口")) {
                 Form {
                     TextField("监听地址", text: $draft.bindAddress)

@@ -8,10 +8,10 @@ SWIFT_FLAGS := $(if $(filter Release,$(CONFIGURATION)),-O,-D DEBUG -g -Onone)
 # 固定使用本机证书，避免构建后签名身份随程序内容改变。
 SIGNING_IDENTITY ?= 3CFA98BAD8E3B686B594EF51E23367F2404BDC6C
 SOURCES := TunnelBar/Models.swift TunnelBar/ConfigStore.swift TunnelBar/SSHTransport.swift \
-	TunnelBar/TunnelManager.swift TunnelBar/AppModel.swift TunnelBar/Notifications.swift \
+	TunnelBar/TunnelManager.swift TunnelBar/AppModel.swift TunnelBar/CommandHandler.swift TunnelBar/CommandServer.swift TunnelBar/Notifications.swift \
 	TunnelBar/Views.swift TunnelBar/AppDelegate.swift TunnelBar/main.swift
 
-.PHONY: build check icon clean
+.PHONY: build check install-cli icon clean
 
 # 完整 Xcode 可用时使用工程；否则用独立命令行工具编译相同源码。
 build:
@@ -31,6 +31,7 @@ build:
 			$(SOURCES) -o "$(APP)/Contents/MacOS/TunnelBar"; \
 		cp TunnelBar/Info.plist "$(APP)/Contents/Info.plist"; \
 		cp TunnelBar/Resources/AppIcon.icns "$(APP)/Contents/Resources/AppIcon.icns"; \
+		cp scripts/tunnelbar "$(APP)/Contents/Resources/tunnelbar"; \
 		printf 'APPL????' > "$(APP)/Contents/PkgInfo"; \
 		/usr/bin/codesign --force --sign "$(SIGNING_IDENTITY)" "$(APP)"; \
 	fi
@@ -38,6 +39,12 @@ build:
 # 仅使用临时回环 SSH 服务验证关键转发行为，不接触用户主机配置。
 check:
 	python3 Tests/run-integration.py
+	python3 Tests/command-integration.py
+
+# 在个人命令目录创建入口，不覆盖已有文件。
+install-cli:
+	mkdir -p "$(HOME)/bin"
+	ln -s "$(CURDIR)/scripts/tunnelbar" "$(HOME)/bin/tunnelbar"
 
 # 从几何源文件生成透明 PNG 和完整 macOS 图标尺寸。
 icon:

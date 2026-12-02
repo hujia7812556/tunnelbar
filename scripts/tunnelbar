@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""通过本地接口管理运行中的 TunnelBar，不直接修改配置文件。"""
+
+import argparse
+import json
+import os
+import re
+import socket
+import sys
+import time
+
+
+def duration(value):
+    """将秒、分钟、小时或天转换为秒，并限制在一年以内。"""
+    match = re.fullmatch(r"([1-9][0-9]*)([smhd]?)", value)
+    if not match:
+        raise argparse.ArgumentTypeError("有效期格式示例：30m、2h、1d")
+    seconds = int(match[1]) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[match[2]]
+    if seconds > 31536000:
+        raise argparse.ArgumentTypeError("有效期不能超过 365 天")
+    return seconds
+
+
+def endpoint(value):
+    """解析主机:端口；IPv6 使用 [地址]:端口。"""
+    match = re.fullmatch(r"(?:\[([^\]]+)\]|([^:]+)):([0-9]+)", value)
+    if not match or not 1 <= int(match[3]) <= 65535:
+        raise argparse.ArgumentTypeError("目标格式应为地址:端口，IPv6 使用 [地址]:端口")
+    return match[1] or match[2], int(match[3])
+
+
+def request(payload):
+    """发送一条本机请求并接收 JSON，不在命令行进程里管理 SSH。"""
+    path = f"/tmp/tunnelbar-{os.getuid()}/control.sock"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(8)
+            client.connect(path)
+            client.sendall(json.dumps(payload, ensure_ascii=False).encode() + b"\n")
+            with client.makefile("rb") as response:
+                line = response.readline(1048577)
+            if not line or len(line) > 1048576:
+                raise ValueError("命令接口返回为空或过长")
+            return json.loads(line)
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"无法连接 TunnelBar 命令接口，请确认新版本应用正在运行：{error}") from error
+
+
+def wait_for_forward(result, timeout):
+    """等待监听结果；超时仍明确返回已保存的规则 ID，防止重复创建。"""
+    identifier = result["forward"]["id"]
+    host_id = result["hostId"]
+    deadline = time.monotonic() + timeout
+    started = time.monotonic()
+    while True:
+        try:
+            snapshot = request({"action": "list"})
+            if not snapshot.get("ok"):
+                raise RuntimeError(snapshot.get("error", "无法查询监听状态"))
+            host = next((item for item in snapshot["hosts"] if item["id"] == host_id), None)
+            rule = next((item for item in host["forwards"] if item["id"] == identifier), None) if host else None
+            if rule is None:
+                result.update(ok=False, error="规则已被删除或到期，请检查配置。")
+                return result
+            result["forward"] = rule
+            if rule["status"] == "listening":
+                return result
+            if rule["status"] == "failed" or (host["status"] == "failed" and time.monotonic() - started >= 1):
+                result.update(ok=False, error=rule.get("message", host.get("message", "SSH 连接或转发失败；规则已保存，请检查界面。")))
+                return result
+            if time.monotonic() >= deadline:
+                result.update(ok=False, error="等待监听超时；规则已保存，可用 list 查询或 remove 删除。")
+                return result
+            time.sleep(0.25)
+        except (RuntimeError, KeyError) as error:
+            result.update(ok=False, error=f"规则已保存，但无法确认监听状态：{error}")
+            return result
+
+
+def wait_for_removal(result):
+    """等待实际撤销结果；失败时保留规则 ID 和已删除配置的事实。"""
+    deadline = time.monotonic() + 20
+    while True:
+        try:
+            snapshot = request({"action": "remove-status", "id": result["id"]})
+            if not snapshot.get("ok"):
+                raise RuntimeError(snapshot.get("error", "无法查询撤销状态"))
+            result["status"] = snapshot["status"]
+            if result["status"] == "stopped":
+                return result
+            if result["status"] == "failed":
+                result.update(ok=False, error="配置已删除，但原监听未能撤销；请在界面重试应用规则或断开主机。")
+                return result
+            if time.monotonic() >= deadline:
+                result.update(ok=False, error="配置已删除，但等待停止监听超时；请检查界面和连接日志。")
+                return result
+            time.sleep(0.2)
+        except (RuntimeError, KeyError) as error:
+            result.update(ok=False, error=f"配置已删除，但无法确认监听是否停止：{error}")
+            return result
+
+
+def main():
+    """提供可供人和自动化使用的命令，并以 JSON 和退出码报告结果。"""
+    parser = argparse.ArgumentParser(description="管理运行中的 TunnelBar 本地端口转发")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("list", help="列出主机、规则和状态")
+    add = commands.add_parser("add", help="添加转发并等待本地监听")
+    add.add_argument("--host", required=True, help="主机名称、SSH 别名或主机 ID")
+    add.add_argument("--local", required=True, type=int, help="本地监听端口")
+    add.add_argument("--bind", default="127.0.0.1", help="本地监听地址，默认为 127.0.0.1")
+    add.add_argument("--remote", required=True, type=endpoint, help="远端地址:端口")
+    add.add_argument("--name", default="命令行转发", help="界面显示的备注")
+    add.add_argument("--description", help="可选的详细描述")
+    add.add_argument("--ttl", type=duration, help="可选有效期，例如 2h；不指定则永久保留")
+    add.add_argument("--no-wait", action="store_true", help="只等待保存，不等待监听")
+    add.add_argument("--timeout", type=int, default=20, help="等待监听的秒数，默认 20")
+    remove = commands.add_parser("remove", help="按完整规则 ID 删除")
+    remove.add_argument("id")
+    extend = commands.add_parser("extend", help="从当前时间起重新设置有效期")
+    extend.add_argument("id")
+    extend.add_argument("--ttl", type=duration, required=True)
+    describe = commands.add_parser("describe", help="按规则 ID 修改描述；空字符串清除描述")
+    describe.add_argument("id")
+    describe.add_argument("--description", required=True)
+    args = parser.parse_args()
+    if args.action == "add":
+        if not 1 <= args.local <= 65535 or not 1 <= args.timeout <= 300:
+            parser.error("本地端口须为 1～65535，等待时间须为 1～300 秒")
+        payload = {"action": "add", "host": args.host, "localPort": args.local,
+                   "bindAddress": args.bind, "remoteHost": args.remote[0], "remotePort": args.remote[1], "name": args.name}
+        if args.ttl is not None:
+            payload["ttl"] = args.ttl
+        if args.description is not None:
+            payload["description"] = args.description
+    elif args.action == "list":
+        payload = {"action": "list"}
+    else:
+        payload = {"action": args.action, "id": args.id}
+        if args.action == "extend":
+            payload["ttl"] = args.ttl
+        elif args.action == "describe":
+            payload["description"] = args.description
+    try:
+        # 新命令可能连接到尚未升级的应用，先确认能力，避免静默丢弃描述。
+        if args.action == "describe" or (args.action == "add" and args.description is not None):
+            capabilities = request({"action": "list"})
+            if not capabilities.get("ok"):
+                raise RuntimeError(capabilities.get("error", "无法读取应用能力"))
+            if "description" not in capabilities.get("capabilities", []):
+                raise RuntimeError("当前运行的 TunnelBar 尚不支持描述，请先安装并启动新版应用。")
+        result = request(payload)
+        if args.action == "add" and result.get("ok") and not args.no_wait:
+            result = wait_for_forward(result, args.timeout)
+        if args.action == "remove" and result.get("ok"):
+            result = wait_for_removal(result)
+    except RuntimeError as error:
+        result = {"ok": False, "error": str(error)}
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

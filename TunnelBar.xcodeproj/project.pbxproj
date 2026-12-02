@@ -6,6 +6,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		000000000000000000000070 /* tunnelbar in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000D4 /* tunnelbar */; };
+		00000000000000000000006E /* CommandHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000D2 /* CommandHandler.swift */; };
+		00000000000000000000006F /* CommandServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000D3 /* CommandServer.swift */; };
 		00000000000000000000006D /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000D1 /* AppIcon.icns */; };
 		000000000000000000000064 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000C8 /* Models.swift */; };
 		000000000000000000000065 /* ConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000C9 /* ConfigStore.swift */; };
@@ -22,6 +25,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0000000000000000000000D4 /* tunnelbar */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = ../scripts/tunnelbar; sourceTree = "<group>"; };
+		0000000000000000000000D2 /* CommandHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandHandler.swift; sourceTree = "<group>"; };
+		0000000000000000000000D3 /* CommandServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandServer.swift; sourceTree = "<group>"; };
 		0000000000000000000000D1 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; name = AppIcon.icns; path = Resources/AppIcon.icns; sourceTree = "<group>"; };
 		0000000000000000000000C8 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		0000000000000000000000C9 /* ConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigStore.swift; sourceTree = "<group>"; };
@@ -70,6 +76,9 @@
 				0000000000000000000000CA /* SSHTransport.swift */,
 				0000000000000000000000CB /* TunnelManager.swift */,
 				0000000000000000000000CC /* AppModel.swift */,
+				0000000000000000000000D2 /* CommandHandler.swift */,
+				0000000000000000000000D3 /* CommandServer.swift */,
+				0000000000000000000000D4 /* tunnelbar */,
 				0000000000000000000000CD /* Notifications.swift */,
 				0000000000000000000000CE /* Views.swift */,
 				0000000000000000000000CF /* AppDelegate.swift */,
@@ -146,7 +155,7 @@
 		000000000000000000000009 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (00000000000000000000006D /* AppIcon.icns in Resources */,);
+			files = (00000000000000000000006D /* AppIcon.icns in Resources */, 000000000000000000000070 /* tunnelbar in Resources */,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
@@ -161,6 +170,8 @@
 				000000000000000000000066 /* SSHTransport.swift in Sources */,
 				000000000000000000000067 /* TunnelManager.swift in Sources */,
 				000000000000000000000068 /* AppModel.swift in Sources */,
+				00000000000000000000006E /* CommandHandler.swift in Sources */,
+				00000000000000000000006F /* CommandServer.swift in Sources */,
 				000000000000000000000069 /* Notifications.swift in Sources */,
 				00000000000000000000006A /* Views.swift in Sources */,
 				00000000000000000000006B /* AppDelegate.swift in Sources */,
@@ -203,13 +214,13 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TunnelBar/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks",);
-				MARKETING_VERSION = 0.1.3;
+				MARKETING_VERSION = 0.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.TunnelBar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -223,13 +234,13 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TunnelBar/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks",);
-				MARKETING_VERSION = 0.1.3;
+				MARKETING_VERSION = 0.1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.TunnelBar;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;

@@ -26,6 +26,11 @@ struct ForwardRule: Identifiable, Codable, Equatable {
     var remoteHost = "127.0.0.1"
     var remotePort = 8080
     var isEnabled = true
+    // 描述可选，旧配置没有该字段时仍可直接读取。
+    var description: String?
+    // 可选字段兼容此前保存的规则；手动创建的规则不受过期清理影响。
+    var source: String?
+    var expiresAt: Date?
 
     /// 生成独立参数，不经 Shell 拼接；方括号兼容 IPv6 地址。
     var specification: String {

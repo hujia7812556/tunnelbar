@@ -10,14 +10,19 @@ final class AppModel: ObservableObject {
     @Published var logs: [UUID: [ConnectionLogEntry]] = [:]
     @Published var logStorageIssue: String?
 
-    private let store = ConfigStore()
-    private let logStore = ConnectionLogStore()
+    private let store: ConfigStore
+    private let logStore: ConnectionLogStore
     private var logsWritable = true
-    private let manager = TunnelManager()
+    private let manager: TunnelManager
     private let notifications = NotificationService()
+    private var expiryTimer: Timer?
+    private var removalResults: [UUID: String] = [:]
 
     /// 加载配置后按每个主机的偏好连接；所有可观察状态都在主线程更新。
-    init() {
+    init(store: ConfigStore = ConfigStore(), logStore: ConnectionLogStore = ConnectionLogStore(), manager: TunnelManager = TunnelManager()) {
+        self.store = store
+        self.logStore = logStore
+        self.manager = manager
         do {
             logs = try logStore.load()
         } catch {
@@ -49,10 +54,16 @@ final class AppModel: ObservableObject {
         notifications.refreshPermission()
         do {
             profiles = try store.load()
+            let expiredRulesRemoved = removeExpiredRules()
             manager.configure(profiles)
-            for profile in profiles where profile.autoConnect { manager.connect(profile.id) }
+            if expiredRulesRemoved {
+                for profile in profiles where profile.autoConnect { manager.connect(profile.id) }
+            }
         } catch {
             configurationIssue = "配置读取失败，原文件已保留。请在 Finder 中检查 hosts.json，修复后重新启动。"
+        }
+        expiryTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.removeExpiredRules()
         }
     }
 
@@ -108,7 +119,10 @@ final class AppModel: ObservableObject {
     }
 
     /// 请求连接，由后台串行处理重复点击与正在进行的连接。
-    func connect(_ id: UUID) { manager.connect(id) }
+    func connect(_ id: UUID) {
+        guard removeExpiredRules() else { return }
+        manager.connect(id)
+    }
 
     /// 主动断开并停止该主机本次运行中的重试。
     func disconnect(_ id: UUID) { manager.disconnect(id) }
@@ -118,6 +132,18 @@ final class AppModel: ObservableObject {
 
     /// 只重试转发配置，保留已有 SSH 主连接。
     func retryForwards(_ id: UUID) { manager.retryForwards(id) }
+
+    /// 查询连接管理队列中已经处理的撤销结果，供命令行确认。
+    func trackRemoval(profileID: UUID, ruleID: UUID) {
+        if removalResults.count >= 256 { removalResults = removalResults.filter { $0.value == "pending" } }
+        removalResults[ruleID] = "pending"
+        manager.confirmRemoval(profileID: profileID, ruleID: ruleID) { [weak self] stopped in
+            self?.removalResults[ruleID] = stopped ? "stopped" : "failed"
+        }
+    }
+
+    /// 返回本次运行中命令触发的撤销结果。
+    func removalStatus(_ id: UUID) -> String? { removalResults[id] }
 
     /// 打开系统通知设置，不反复请求已拒绝的权限。
     func openNotificationSettings() {
@@ -146,9 +172,33 @@ final class AppModel: ObservableObject {
 
     /// 应用退出等待连接停止，避免仅关闭窗口就遗留主进程。
     func shutdown(completion: @escaping () -> Void) {
+        expiryTimer?.invalidate()
         manager.shutdown {
             // onLog 已先排入主队列；随后 flush 能覆盖退出时产生的最后一批记录。
             DispatchQueue.main.async { self.logStore.flush(completion: completion) }
+        }
+    }
+
+    /// 到期规则统一通过现有保存和连接管理路径撤销；保存失败时保留原配置。
+    @discardableResult func removeExpiredRules() -> Bool {
+        guard configurationIssue == nil else { return false }
+        let now = Date()
+        var updated = profiles
+        var changed = false
+        for index in updated.indices {
+            let count = updated[index].forwards.count
+            updated[index].forwards.removeAll { $0.expiresAt.map { $0 <= now } ?? false }
+            changed = changed || count != updated[index].forwards.count
+        }
+        guard changed else { return true }
+        do {
+            try store.save(updated)
+            profiles = updated
+            manager.configure(updated)
+            return true
+        } catch {
+            errorMessage = "清理过期转发失败：\(error.localizedDescription)"
+            return false
         }
     }
 }

@@ -94,6 +94,14 @@ final class TunnelManager {
         }
     }
 
+    /// 在配置更新排队执行后确认旧监听是否撤销，不以保存成功冒充停止成功。
+    func confirmRemoval(profileID: UUID, ruleID: UUID, completion: @escaping (Bool) -> Void) {
+        queue.async {
+            let stopped = self.connections[profileID]?.activeRules[ruleID] == nil
+            DispatchQueue.main.async { completion(stopped) }
+        }
+    }
+
     /// 用户连接后记录期望状态，使瞬时网络中断能够自动恢复。
     func connect(_ id: UUID) {
         queue.async {

@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     private var statusItem: NSStatusItem?
     private var subscription: AnyCancellable?
     private var isTerminating = false
+    private var commandServer: CommandServer?
 
     /// 同一应用只运行一份，随后创建原生窗口和菜单栏入口。
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -26,10 +27,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         installApplicationMenu()
         let model = AppModel()
         self.model = model
+        let commandServer = CommandServer { [weak self, weak model] request in
+            guard self?.isTerminating == false, let model = model else { return ["ok": false, "error": "TunnelBar 正在退出。"] }
+            return model.handleCommand(request)
+        }
+        do {
+            try commandServer.start()
+            self.commandServer = commandServer
+        } catch {
+            model.errorMessage = "命令接口启动失败：\(error.localizedDescription)"
+        }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 680),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "TunnelBar"
-        window.minSize = NSSize(width: 900, height: 560)
+        window.minSize = NSSize(width: 1100, height: 560)
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
         let toolbar = NSToolbar(identifier: "TunnelBarToolbar")
@@ -200,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         guard let model = model else { return .terminateNow }
         guard !isTerminating else { return .terminateLater }
         isTerminating = true
+        commandServer?.stop()
         model.shutdown {
             DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) }
         }
